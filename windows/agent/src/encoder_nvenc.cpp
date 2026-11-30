@@ -71,6 +71,8 @@ bool NvencEncoder::open(ID3D11Device* device, ID3D11Texture2D* input, EncoderCon
         auto& h = config.encodeCodecConfig.hevcConfig;
         h.idrPeriod = NVENC_INFINITE_GOPLENGTH;
         h.repeatSPSPPS = 1;
+        // Une seule image de référence, comme en H.264 : le décodeur n'a rien à retenir.
+        h.maxNumRefFramesInDPB = 1;
         auto& vui = h.hevcVUIParameters;
         vui.videoSignalTypePresentFlag = 1;
         vui.videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;

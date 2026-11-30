@@ -314,6 +314,13 @@
         return !audioOnTv && otherDevices.some(function (d) { return d.id === audioTarget; });
     }
 
+    // Définition de la dalle : 3840x2160 sur un téléviseur 4K (UHD), sinon 1920x1080. Le navigateur
+    // ne voit que son plan graphique (toujours 1920x1080) ; la vidéo, elle, va à la dalle entière.
+    function panelSize() {
+        try { if (webapis.productinfo.isUdPanelSupported()) return [3840, 2160]; } catch (e) {}
+        return [1920, 1080];
+    }
+
     // ---------------------------------------------------------------- menu
     var menuEl = document.getElementById('menu'), menuList = document.getElementById('menu-list');
     var menuOpen = false, menuSel = 0, menuRows = [];
@@ -475,14 +482,15 @@
     }
 
     // ---------------------------------------------------------------- unités NAL (pour lire le SPS)
-    function firstNalOfType(data, type) {
+    // Type d'unité NAL : 5 bits en H.264, 6 bits (après un bit nul) en HEVC.
+    function firstNalOfType(data, type, hevc) {
         var i = 0, n = data.length, start = -1, t = -1;
         while (i + 2 < n) {
             if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1) {
                 if (start >= 0 && t === type) return data.subarray(start, i > 0 && data[i - 1] === 0 ? i - 1 : i);
                 i += 3;
                 start = i;
-                t = data[i] & 0x1F;
+                t = hevc ? (data[i] >> 1) & 0x3F : data[i] & 0x1F;
             } else i++;
         }
         if (start >= 0 && t === type) return data.subarray(start);
@@ -534,6 +542,26 @@
         function h(v) { return (v < 16 ? '0' : '') + v.toString(16); }
         return 'avc1.' + h(sps[1]) + h(sps[2]) + h(sps[3]);
     }
+    // Chaîne de codec HEVC (RFC 6381) lue dans le profil du SPS : « hev1.1.6.L153.B0 » pour du
+    // Main, niveau 5.1. Les octets d'émulation sont retirés avant lecture.
+    function hevcCodecString(sps) {
+        var b = [], z = 0;
+        for (var i = 2; i < sps.length && b.length < 16; i++) {
+            if (z >= 2 && sps[i] === 3) { z = 0; continue; }
+            b.push(sps[i]); z = sps[i] === 0 ? z + 1 : 0;
+        }
+        // b[0] : identifiant VPS, couches ; b[1] : espace, rang, profil ; b[2..5] : compatibilités ;
+        // b[6..11] : contraintes ; b[12] : niveau.
+        var space = b[1] >> 6, tier = (b[1] >> 5) & 1, profile = b[1] & 0x1F;
+        var compat = ((b[2] << 24) | (b[3] << 16) | (b[4] << 8) | b[5]) >>> 0, rev = 0;
+        for (var k = 0; k < 32; k++) if (compat & (1 << k)) rev |= 1 << (31 - k);
+        var s = 'hev1.' + (space ? String.fromCharCode(64 + space) : '') + profile + '.' + (rev >>> 0).toString(16) +
+                '.' + (tier ? 'H' : 'L') + b[12];
+        var last = 11;
+        while (last >= 6 && !b[last]) last--;
+        for (var c = 6; c <= last; c++) s += '.' + b[c].toString(16).toUpperCase();
+        return s;
+    }
 
     // ---------------------------------------------------------------- lecteur WebAssembly
     var player = null;
@@ -552,6 +580,7 @@
         this.width = 1920;
         this.height = 1080;
         this.fps = 60;
+        this.hevc = false;
         this.setupDone = false;
         this.waitingKey = true;
         this.firstSec = -1;
@@ -571,9 +600,16 @@
         this.lastIdrRequest = 0;
         this.requestIdr = function () {};
     }
-    WasmPlayer.prototype.configure = function (w, h, fps) {
-        this.width = w; this.height = h; this.fps = fps || 60;
+    // Format de la piste du lecteur WASM, qui survit aux reconnexions comme lui.
+    var wasmFormat = '';
+    WasmPlayer.prototype.configure = function (w, h, fps, hevc) {
+        var format = w + 'x' + h + (hevc ? ' HEVC' : ' H.264');
+        var changed = wasmStarted && format !== wasmFormat;
+        this.width = w; this.height = h; this.fps = fps || 60; this.hevc = hevc;
         placeCursor();
+        // La piste du lecteur est fixée à sa création : un autre codec ou une autre taille
+        // (passage 1080p / 4K) exige une nouvelle piste.
+        if (changed) { tvLog('flux changé : ' + format); this.rebuild(); }
     };
     WasmPlayer.prototype.askKey = function () {
         var now = performance.now();
@@ -584,14 +620,15 @@
     WasmPlayer.prototype.frame = function (data, pts, key) {
         // Première fois : lire le SPS pour le codec, configurer et démarrer le lecteur WASM (une seule fois).
         if (!wasmStarted) {
-            var sps = firstNalOfType(data, 7);
+            var sps = firstNalOfType(data, this.hevc ? 33 : 7, this.hevc);
             if (!sps) { if (key) this.askKey(); return; }  // attendre une image clé avec en-tête
-            var mime = 'video/mp4; codecs="' + codecString(sps) + '"';
+            var mime = 'video/mp4; codecs="' + (this.hevc ? hevcCodecString(sps) : codecString(sps)) + '"';
             wasm.configure(this.width, this.height, this.fps, 1, mime, 0, 0);
             wasm.setup();
             wasmStarted = true;
+            wasmFormat = this.width + 'x' + this.height + (this.hevc ? ' HEVC' : ' H.264');
             this.waitingKey = true;
-            tvLog('lecteur WASM : ' + mime + ' ' + this.width + 'x' + this.height + ' ; ' + describeSps(sps));
+            tvLog('lecteur WASM : ' + mime + ' ' + this.width + 'x' + this.height + (this.hevc ? '' : ' ; ' + describeSps(sps)));
         }
         // En faible latence, la source s'ouvre une fois les premières images reçues : on envoie
         // dès la première image clé, sans attendre que la piste signale son ouverture.
@@ -758,8 +795,10 @@
         window.__setSpan = function (v) { SPAN = v; tvLog('duree image : ' + (v * 1000).toFixed(0) + ' ms'); };
         window.__setLead = function (v) { LEAD = v; tvLog('avance max : ' + (v * 1000).toFixed(0) + ' ms'); };
 
-        send(new Writer(MSG.HELLO).u16(1920).u16(1080).u16(60).u8(1).u8(KIND_TV).bytes());
-        tvLog('lecteur WASM prêt, flux demandé 1920x1080');
+        var size = panelSize();
+        // Codecs : 1 H.264, 2 HEVC. Le HEVC ne sert qu'à la 4K (le H.264 4K est refusé par le lecteur).
+        send(new Writer(MSG.HELLO).u16(size[0]).u16(size[1]).u16(60).u8(size[0] >= 3840 ? 3 : 1).u8(KIND_TV).bytes());
+        tvLog('lecteur WASM prêt, flux demandé ' + size[0] + 'x' + size[1]);
 
         player = new WasmPlayer();
         player.requestIdr = function () { send(new Uint8Array([MSG.REQUEST_IDR])); };
@@ -841,9 +880,9 @@
                 var r = new Reader(plain, 1);
                 switch (plain[0]) {
                 case MSG.STREAM_CONFIG:
-                    r.u8();
+                    var codec = r.u8();
                     var w = r.u16(), h = r.u16(), fps = r.u16();
-                    player.configure(w, h, fps);
+                    player.configure(w, h, fps, codec === 2);
                     var first = !streaming;
                     streaming = true;
                     panel.style.display = 'none';

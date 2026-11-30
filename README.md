@@ -53,7 +53,7 @@ Une tablette et un téléphone peuvent être connectés ensemble, en USB ou en W
 
 ## Télévision Samsung (Tizen)
 
-Un téléviseur Samsung sous Tizen 5.5 ou plus récent peut lui aussi afficher l'écran du PC, à faible latence (60 à 85 ms selon l'image, 1080p à 60 images/s, jusqu'à 30 Mb/s ; détail plus bas). L'image passe directement au décodeur matériel du téléviseur par son lecteur WebAssembly, sans le tampon d'une demi-seconde d'un lecteur web ordinaire.
+Un téléviseur Samsung sous Tizen 5.5 ou plus récent peut lui aussi afficher l'écran du PC, à faible latence (60 à 100 ms selon l'image, en 4K sur un téléviseur 4K, sinon en 1080p, à 60 images/s ; détail plus bas). L'image passe directement au décodeur matériel du téléviseur par son lecteur WebAssembly, sans le tampon d'une demi-seconde d'un lecteur web ordinaire.
 
 - **Réseau local seulement :** le téléviseur ne contacte que le PC, sur le réseau local, en flux chiffré. Rien ne sort vers Internet, aucun compte, aucun serveur.
 - **Connexion :** ouvrez l'application sur le téléviseur ; elle cherche le PC sur le réseau et affiche un code à 6 chiffres. Comparez-le avec celui du PC, puis confirmez avec la touche **OK** de la télécommande.
@@ -74,9 +74,10 @@ Un téléviseur Samsung sous Tizen 5.5 ou plus récent peut lui aussi afficher l
 
   | Mesure | Résultat |
   |---|---|
-  | Image | 1920×1080, 60 images/s, H.264, débit réglé tout seul jusqu'à 30 Mb/s |
-  | Latence, vidéo plein écran | 75 à 85 ms en moyenne (médiane 82 ms, 95 % des images sous 135 ms), vers 28 Mb/s |
-  | Latence, écran peu animé | 60 à 75 ms (bureau, documents) |
+  | Image | 3840×2160 en HEVC sur un téléviseur 4K, sinon 1920×1080 en H.264 ; 60 images/s, débit réglé tout seul jusqu'à 30 Mb/s |
+  | Latence en 4K | 60 à 75 ms sur un écran peu animé, environ 90 ms (95 % sous 155 ms) pendant une vidéo |
+  | Latence en 1080p, vidéo plein écran | 75 à 85 ms en moyenne (médiane 82 ms, 95 % des images sous 135 ms), vers 28 Mb/s |
+  | Latence en 1080p, écran peu animé | 60 à 75 ms (bureau, documents) |
   | Stabilité | 15 min de vidéo à 60 images/s : chaque minute entre 75 et 85 ms, sans dérive |
   | Où passe le temps | PC et réseau : 7 à 17 ms (encodage 2 à 6 ms, chiffrement sous 1 ms) ; lecteur vidéo du téléviseur : environ 65 ms, fixe sur ce modèle |
 
@@ -155,7 +156,7 @@ Paramètres Windows > Applications > 36Screenlink > Désinstaller. Le pilote, le
 Prérequis : Visual Studio 2022 ou Build Tools avec C++, Windows SDK 10.0.26100, Android SDK, JDK 17 et Inno Setup 6. Une APK finale exige un `android/keystore.properties` à vous, jamais versionné, avec `storeFile`, `storePassword`, `keyAlias` et `keyPassword`.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File windows/build-release.ps1 -Version 2.0.1
+powershell -ExecutionPolicy Bypass -File windows/build-release.ps1 -Version 2.1.0
 ```
 
 Le résultat se trouve dans `dist/release`.

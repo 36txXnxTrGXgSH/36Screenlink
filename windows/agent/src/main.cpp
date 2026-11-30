@@ -837,19 +837,26 @@ bool runSession(const Options& opt, Session& s) {
     logLine("Capture : %ux%u, rotation %u\n", cap.width(), cap.height(), cap.rotationDegrees());
 
     UINT width = cap.width() & ~1u, height = cap.height() & ~1u;
-    // Le téléviseur ne décode pas plus grand que son écran (1920x1080), et son lecteur étire
-    // toujours l'image sur tout l'écran. Hors 16:9 (ultra-large 3440x1440, 4K, 16:10), le GPU
-    // réduit donc l'image en gardant ses proportions, au centre d'un cadre 1920x1080 à bandes
-    // noires. Sans cela, le téléviseur refusait les images, ou les affichait déformées.
+    // Le téléviseur ne décode que la définition de son écran, annoncée à la connexion (1920x1080,
+    // ou 3840x2160 sur un modèle 4K), et son lecteur étire toujours l'image sur tout l'écran.
+    // Pour toute autre taille (ultra-large 3440x1440, 16:10, mode du moniteur virtuel), le GPU
+    // met donc l'image à l'échelle en gardant ses proportions, au centre d'un cadre de cette
+    // définition, à bandes noires. Sans cela, le téléviseur refusait les images, ou les déformait.
+    // En 4K, le lecteur faible latence d'un téléviseur Samsung de 2020 refuse toute piste H.264
+    // (« codec invalide », même à 30 images/s) mais accepte le HEVC à 60 images/s : la 4K passe
+    // donc par le HEVC, et sans lui le téléviseur reste en 1080p.
+    const bool tvUhd = tabletW >= 3840 && tabletH >= 2160 && (codecs & 2) && opt.hevc;
+    const UINT tvW = tvUhd ? 3840 : 1920, tvH = tvUhd ? 2160 : 1080;
     RECT box{0, 0, 0, 0};
-    if (s.peer.link == Link::Tv && (width != 1920 || height != 1080)) {
-        const double k = std::min(1920.0 / width, 1080.0 / height);
+    if (s.peer.link == Link::Tv && (width != tvW || height != tvH)) {
+        const double k = std::min(static_cast<double>(tvW) / width, static_cast<double>(tvH) / height);
         const LONG cw = static_cast<LONG>(width * k) & ~1, ch2 = static_cast<LONG>(height * k) & ~1;
-        box = {(1920 - cw) / 2, (1080 - ch2) / 2, (1920 - cw) / 2 + cw, (1080 - ch2) / 2 + ch2};
-        if (cap.setScaledSize(1920, 1080, box)) {
-            logLine("Image pour le téléviseur : %ux%u dans un cadre 1920x1080 (zone %ldx%ld)\n", width, height, cw, ch2);
-            width = 1920;
-            height = 1080;
+        const LONG fw = static_cast<LONG>(tvW), fh = static_cast<LONG>(tvH);
+        box = {(fw - cw) / 2, (fh - ch2) / 2, (fw - cw) / 2 + cw, (fh - ch2) / 2 + ch2};
+        if (cap.setScaledSize(tvW, tvH, box)) {
+            logLine("Image pour le téléviseur : %ux%u dans un cadre %ux%u (zone %ldx%ld)\n", width, height, tvW, tvH, cw, ch2);
+            width = tvW;
+            height = tvH;
         } else {
             box = {0, 0, 0, 0};
             logLine("Réduction pour le téléviseur impossible sur ce GPU : %ux%u envoyé tel quel\n", width, height);
@@ -867,6 +874,8 @@ bool runSession(const Options& opt, Session& s) {
     // une qualité au niveau d'un Blu-ray en 1080p. La régulation peut encore baisser ce débit.
     if (s.peer.link == Link::Tv) cfg.bitrate = std::min<uint32_t>(cfg.bitrate, 30'000'000);
     cfg.hevc = opt.hevc && (codecs & 2);
+    // Téléviseur en 1080p : H.264, dont la latence est mesurée et connue sur ce lecteur.
+    if (s.peer.link == Link::Tv) cfg.hevc = tvUhd;
 
     const auto encoder = openEncoder(opt, output->vendorId, cap.device(), capTarget.Get(), cfg);
     if (!encoder) {
@@ -920,10 +929,11 @@ bool runSession(const Options& opt, Session& s) {
     trayClearAlert();
     SessionStats stats;
     if (box.right > box.left) {
-        stats.boxX = static_cast<uint32_t>(box.left * 65535 / 1920);
-        stats.boxY = static_cast<uint32_t>(box.top * 65535 / 1080);
-        stats.boxW = static_cast<uint32_t>((box.right - box.left) * 65535 / 1920);
-        stats.boxH = static_cast<uint32_t>((box.bottom - box.top) * 65535 / 1080);
+        const LONG fw = static_cast<LONG>(width), fh = static_cast<LONG>(height);
+        stats.boxX = static_cast<uint32_t>(box.left * 65535 / fw);
+        stats.boxY = static_cast<uint32_t>(box.top * 65535 / fh);
+        stats.boxW = static_cast<uint32_t>((box.right - box.left) * 65535 / fw);
+        stats.boxH = static_cast<uint32_t>((box.bottom - box.top) * 65535 / fh);
     }
     stats.lastPongUs = static_cast<int64_t>(nowUs());
     stats.secureDesktop = secureDesktop;

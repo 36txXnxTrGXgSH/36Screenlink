@@ -1,7 +1,8 @@
 # 36Screenlink — application téléviseur (Samsung Tizen)
 
 Affiche l'écran du PC sur un téléviseur Samsung sous Tizen 5.5 ou plus récent, à faible latence
-(60 à 85 ms de la capture à l'image présentée, 1080p à 60 images/s, débit plafonné à 30 Mb/s), sur le
+(60 à 100 ms de la capture à l'image présentée, 4K sur un téléviseur 4K, sinon 1080p, à 60 images/s,
+débit plafonné à 30 Mb/s), sur le
 réseau local, en flux chiffré. Testé sur un Samsung UE55TU8005 (gamme 2020, Tizen 5.5, navigateur
 Chromium 69.0.3497), avec un PC équipé d'une RTX 3080 ; mesures détaillées dans le README principal.
 
@@ -101,11 +102,21 @@ Le débit est plafonné à 30 Mb/s : le port réseau du téléviseur est limité
 chaque image mettait environ 10 ms à le traverser (latence médiane 92 ms au lieu de 82), pour un
 gain visuel négligeable en 1080p.
 
+**4K.** Le téléviseur annonce sa dalle (`webapis.productinfo.isUdPanelSupported()`) : 3840x2160
+sur un modèle 4K, sinon 1920x1080. Le navigateur, lui, ne voit que son plan graphique (1920x1080) ;
+la vidéo va à la dalle entière. En 4K, le lecteur faible latence d'un téléviseur de 2020 refuse
+toute piste H.264 (`AddTrack` → `kConfigInvalidCodec`, même au niveau 5.1 et à 30 images/s), mais
+accepte le **HEVC** à 60 images/s : un téléviseur 4K annonce donc aussi le HEVC, et l'agent l'emploie
+pour lui (le 1080p reste en H.264). Le pilote d'écran propose le mode 3840x2160 à 60 Hz pour l'écran
+du téléviseur. Si le flux change de codec ou de taille, `app.js` reconstruit la piste du lecteur.
+Mesuré en 4K : 60 à 75 ms sur un écran peu animé, environ 90 ms (P95 155 ms) pendant une vidéo ;
+l'encodage d'une image 4K prend 6 à 14 ms sur une RTX 3080.
+
 **Dupliquer** montre l'écran principal du PC dans sa résolution, sans la changer. Le téléviseur
-refuse toute image plus grande que 1920x1080, et son lecteur étire toujours l'image sur tout l'écran,
-sans respecter ses proportions. Pour un écran qui n'est pas en 1920x1080 (ultra-large 3440x1440, 4K,
-16:10), l'agent réduit donc l'image sur le GPU et la place au centre d'un cadre 1920x1080 à bandes
-noires (3440x1440 → zone de 1920x802), avant de l'encoder. La souris de la télécommande, envoyée en
+ne décode que la définition de sa dalle, et son lecteur étire toujours l'image sur tout l'écran,
+sans respecter ses proportions. Pour un écran d'une autre taille (ultra-large 3440x1440, 16:10),
+l'agent met donc l'image à l'échelle sur le GPU et la place au centre d'un cadre de cette définition
+à bandes noires (3440x1440 → zone de 3840x1608 en 4K, 1920x802 en 1080p), avant de l'encoder. La souris de la télécommande, envoyée en
 coordonnées du cadre, est ramenée à cette zone par l'agent. Évitez la duplication de Windows (Win+P) : elle impose
 la même résolution aux deux écrans, et un écran ultra-large passe alors en 1920x1080, déformé. Windows
 la mémorise en plus pour cette combinaison d'écrans, si bien qu'« Étendu » devenait une duplication et
