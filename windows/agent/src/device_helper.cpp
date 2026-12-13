@@ -48,12 +48,48 @@ struct TaskbarSearch {
     RECT screen;
     RECT found;
     bool ok;
+    RECT dock;      // barre de RustyFiles, faite de plusieurs petites fenêtres
+    bool dockOk;
 };
+
+// Programme d'une fenêtre, sans le chemin.
+bool windowExeIs(HWND hwnd, const wchar_t* exe) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return false;
+    wchar_t path[MAX_PATH] = {};
+    DWORD size = MAX_PATH;
+    const bool ok = QueryFullProcessImageNameW(process, 0, path, &size) != FALSE;
+    CloseHandle(process);
+    if (!ok) return false;
+    const wchar_t* name = wcsrchr(path, L'\\');
+    return _wcsicmp(name ? name + 1 : path, exe) == 0;
+}
+
+// Barre des tâches de RustyFiles, qui remplace celle de Windows : de petites fenêtres toujours
+// au premier plan, sans activation, posées au bas de l'écran (lanceur, icônes, zone de notification).
+void addRustyFilesDock(HWND hwnd, TaskbarSearch* search) {
+    const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if ((ex & WS_EX_TOOLWINDOW) == 0 || (ex & WS_EX_NOACTIVATE) == 0) return;
+    RECT r{}, inter{};
+    if (!IsWindowVisible(hwnd) || !GetWindowRect(hwnd, &r) || !IntersectRect(&inter, &r, &search->screen)) return;
+    const LONG screenH = search->screen.bottom - search->screen.top;
+    if (inter.bottom < search->screen.bottom - 2 || inter.bottom - inter.top < 8 || inter.bottom - inter.top > screenH / 4) return;
+    if (!windowExeIs(hwnd, L"rustyfiles.exe")) return;
+    if (search->dockOk) UnionRect(&search->dock, &search->dock, &inter);
+    else search->dock = inter;
+    search->dockOk = true;
+}
 
 BOOL CALLBACK findTaskbar(HWND hwnd, LPARAM param) {
     auto* search = reinterpret_cast<TaskbarSearch*>(param);
     wchar_t name[32] = {};
     GetClassNameW(hwnd, name, 32);
+    if (wcscmp(name, L"Zed::Window") == 0) {
+        addRustyFilesDock(hwnd, search);
+        return TRUE;
+    }
     if (wcscmp(name, L"Shell_TrayWnd") != 0 && wcscmp(name, L"Shell_SecondaryTrayWnd") != 0) return TRUE;
     RECT r{}, inter{};
     if (!IsWindowVisible(hwnd) || !GetWindowRect(hwnd, &r) || !IntersectRect(&inter, &r, &search->screen)) return TRUE;
@@ -158,8 +194,13 @@ void DeviceHelper::sendScreens(bool force) {
     for (size_t i = 0; i < monitors.size(); ++i) {
         if (EqualRect(&monitors[i].first, &device_)) deviceIndex = static_cast<uint8_t>(i);
     }
-    TaskbarSearch search{device_, {}, false};
+    TaskbarSearch search{device_, {}, false, {}, false};
     if (windowMoves_) EnumWindows(findTaskbar, reinterpret_cast<LPARAM>(&search));
+    // Barre de Windows masquée et remplacée par celle de RustyFiles : c'est elle qu'on touche.
+    if (!search.ok && search.dockOk) {
+        search.found = search.dock;
+        search.ok = true;
+    }
     // Sans barre des tâches ni second écran sur l'appareil, le geste n'a pas lieu d'être.
     if (deviceIndex == 0xFF || monitors.size() < 2 || !search.ok) monitors.clear();
 
