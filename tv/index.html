@@ -35,6 +35,32 @@
   /* Messages brefs et écran protégé du PC. */
   #toast { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); max-width: 1600px; display: none; z-index: 30;
            background: rgba(0, 0, 0, .82); color: #fff; font-size: 30px; padding: 16px 32px; border-radius: 14px; text-align: center; }
+  /* Bandeau d'état (mode vidéo, sélecteur de fenêtres) et récapitulatif des touches. */
+  #mode { position: absolute; left: 24px; top: 24px; display: none; z-index: 30; background: rgba(0, 0, 0, .78);
+          color: #00E5FF; font-size: 26px; padding: 10px 20px; border-radius: 10px; }
+  #help { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; z-index: 40;
+          box-sizing: border-box; padding: 48px 64px; background: rgba(10, 14, 20, .94); color: #e8eef4; }
+  #help h2 { margin: 0 0 28px; font-size: 44px; color: #00E5FF; }
+  .help-cols { display: flex; align-items: flex-start; }
+  .help-wrap { display: flex; align-items: flex-start; }
+  .help-wrap > svg { flex: none; margin: -24px 56px 0 0; }
+  #help table { border-collapse: collapse; margin: 0 40px 26px 0; font-size: 22px; }
+  #help th { text-align: left; font-size: 28px; color: #00E5FF; padding: 0 0 10px; }
+  #help td { padding: 6px 22px 6px 0; vertical-align: top; }
+  #help td:first-child { font-weight: 600; white-space: nowrap; }
+  #help .help-head td { color: #8a97a6; font-size: 20px; text-transform: uppercase; letter-spacing: 1px; }
+  .help-side { flex: 1; }
+  .help-tabs { margin-bottom: 18px; }
+  .help-tab { display: inline-block; font-size: 24px; padding: 8px 20px; margin-right: 10px; border-radius: 22px;
+              background: #222a33; color: #8a97a6; }
+  .help-tab.on { background: #00E5FF; color: #001a1f; font-weight: 700; }
+  .help-lead { font-size: 24px; color: #b7c2cd; margin: -14px 0 18px; }
+  #help .help-main { font-size: 24px; margin: 0; }
+  #help .help-main tr.hot td { background: rgba(0, 229, 255, .18); }
+  #help .help-main tr.hot td:first-child { color: #00E5FF; }
+  #help-now { margin-top: 22px; font-size: 34px; min-height: 90px; color: #fff; }
+  #help-now small { font-size: 24px; color: #9ff4ff; }
+  #help p { position: absolute; bottom: 30px; left: 64px; margin: 0; font-size: 24px; color: #8a97a6; }
   #secure { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); display: none; z-index: 30;
             background: rgba(120, 20, 20, .9); color: #fff; font-size: 28px; padding: 14px 28px; border-radius: 12px; }
 </style>
@@ -59,6 +85,8 @@
     <small>Validez pour l'envoyer à l'endroit où écrit le PC · Retour : annuler</small>
   </div>
   <div id="toast"></div>
+  <div id="mode"></div>
+  <div id="help"></div>
   <div id="secure">Écran protégé du PC (UAC ou verrouillage) : la télécommande n'y agit pas</div>
 
   <script src="js/bytes.js"></script>

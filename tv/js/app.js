@@ -52,19 +52,21 @@
     var RC = {
         LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 10009, EXIT: 10182,
         PLAYPAUSE: 10252, PLAY: 415, PAUSE: 19, VOLUP: 447, VOLDOWN: 448, MUTE: 449,
-        CHUP: 427, CHDOWN: 428, GUIDE: 458, MENU: 10133, TOOLS: 10135, CHLIST: 10073
+        CHUP: 427, CHDOWN: 428, GUIDE: 458, MENU: 10133, TOOLS: 10135, CHLIST: 10073, SOURCE: 10072
     };
     // Touches réservées seulement pendant l'affichage du PC : hors session, le volume et les chaînes
     // reviennent au téléviseur. Netflix, Prime Video, Rakuten et Accueil restent au système.
-    var SESSION_KEYS = ['ChannelUp', 'ChannelDown', 'ChannelList', 'Menu', 'Tools', 'MediaPlayPause', 'MediaPlay', 'MediaPause', 'Exit'];
+    var SESSION_KEYS = ['ChannelUp', 'ChannelDown', 'ChannelList', 'Menu', 'Tools', 'MediaPlayPause', 'MediaPlay', 'MediaPause', 'Exit',
+                        'Source', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
     // Volume : réglé sur le PC quand le son sort du PC ; laissé au téléviseur quand c'est lui qui le joue.
     var VOLUME_KEYS = ['VolumeUp', 'VolumeDown', 'VolumeMute'];
     // Touche qui ouvre le menu : l'appui sur le bouton Chaîne (Guide) de la Smart Remote, ou une
     // touche Menu / Outils / Liste des chaînes sur une autre télécommande.
     var MENU_KEYS = {}; MENU_KEYS[RC.GUIDE] = MENU_KEYS[RC.MENU] = MENU_KEYS[RC.TOOLS] = MENU_KEYS[RC.CHLIST] = true;
     // Codes de touches virtuelles Windows envoyés au PC.
-    var VK = { BACK: 0x08, TAB: 0x09, ENTER: 0x0D, ALT: 0x12, ESC: 0x1B, PGUP: 0x21, PGDN: 0x22, LEFT: 0x25, UP: 0x26,
-               RIGHT: 0x27, DOWN: 0x28, D: 0x44, LWIN: 0x5B, MUTE: 0xAD, VOLDOWN: 0xAE, VOLUP: 0xAF, PLAYPAUSE: 0xB3 };
+    var VK = { BACK: 0x08, TAB: 0x09, ENTER: 0x0D, ALT: 0x12, ESC: 0x1B, SPACE: 0x20, PGUP: 0x21, PGDN: 0x22, LEFT: 0x25, UP: 0x26,
+               RIGHT: 0x27, DOWN: 0x28, D: 0x44, F: 0x46, LWIN: 0x5B, F4: 0x73, MUTE: 0xAD, VOLDOWN: 0xAE, VOLUP: 0xAF,
+               NEXT: 0xB0, PREV: 0xB1, PLAYPAUSE: 0xB3, CTRL: 0x11, W: 0x57, C: 0x43, APPS: 0x5D, SHIFT: 0x10 };
     var ARROW_VK = {}; ARROW_VK[RC.LEFT] = VK.LEFT; ARROW_VK[RC.UP] = VK.UP; ARROW_VK[RC.RIGHT] = VK.RIGHT; ARROW_VK[RC.DOWN] = VK.DOWN;
 
     // Toujours réservées : rouge et Info (télécommandes classiques), et l'appui sur le bouton Chaîne
@@ -151,30 +153,171 @@
     var okTimer = null, okLong = false;
     var pressed = {};
     function releaseAll() {
+        // Une touche interrompue (menu, perte du focus) ne déclenche ni son appui court ni son appui long.
+        Object.keys(holds).forEach(function (k) { clearTimeout(holds[k].timer); });
+        holds = {};
+        switcherClose(true);
         Object.keys(pressed).forEach(function (k) { if (pressed[k]) remoteUp(+k); });
         pressed = {};
+    }
+
+    // Appui long : la télécommande envoie un appui puis un relâchement, on mesure donc la durée.
+    // L'action longue part dès LONG_MS, sans attendre le relâchement ; l'action courte part au
+    // relâchement, si l'appui a été bref.
+    var LONG_MS = 600, holds = {};
+    function holdStart(k, longFn) {
+        var h = { long: false };
+        h.timer = setTimeout(function () { h.long = true; longFn(); }, LONG_MS);
+        holds[k] = h;
+    }
+    // null si la touche n'avait pas d'appui long, sinon vrai si l'appui long a eu lieu.
+    function holdEnd(k) {
+        var h = holds[k];
+        if (!h) return null;
+        clearTimeout(h.timer);
+        delete holds[k];
+        return h.long;
+    }
+    function shortAction(k) {
+        if (k === RC.GUIDE || k === RC.MENU) openMenu();
+        else if (k === RC.BACK || k === RC.EXIT) tap(VK.ESC);
+        else if (k === RC.SOURCE && videoMode) tap(VK.C);
+        else if (k === RC.PLAYPAUSE || k === RC.PLAY || k === RC.PAUSE || k === RC.SOURCE) tap(VK.PLAYPAUSE);
+        else if (k === RC.CHDOWN) tap(VK.TAB);
+        else if (k === RC.CHUP) combo([VK.SHIFT, VK.TAB]);
+        else if (k >= 48 && k <= 57) { if (digitsType()) tap(k); else digitAction(k - 48); }
+        else if (k === RC.OK && remoteMode === 'touches') tap(VK.ENTER);
+        else if (k === RC.MUTE) tap(VK.MUTE);
+        else if (k === RC.OK && videoMode) tap(VK.SPACE);
+    }
+
+    // Pavé numérique : un pavé de raccourcis, disposé comme un lecteur (1 2 3 : reculer, lecture,
+    // avancer ; 4 5 6 : précédente, plein écran, suivante ; 7 8 9 : fenêtre précédente, fermer
+    // l'onglet, fermer la fenêtre). Appui long : le chiffre.
+    var DIGITS = [
+        ['écrire un texte', function () { openKeyboard(); }],
+        ['reculer', function () { tap(VK.LEFT); }],
+        ['lecture ou pause', function () { tap(VK.PLAYPAUSE); }],
+        ['avancer', function () { tap(VK.RIGHT); }],
+        ['vidéo précédente', function () { tap(VK.PREV); }],
+        ['plein écran', function () { tap(VK.F); }],
+        ['vidéo suivante', function () { tap(VK.NEXT); }],
+        ['fenêtre précédente', function () { combo([VK.ALT, VK.TAB]); }],
+        ['fermer l\'onglet', function () { combo([VK.CTRL, VK.W]); toast('Onglet fermé (Ctrl+W)', 1200); }],
+        ['fermer la fenêtre', function () { combo([VK.ALT, VK.F4]); toast('Fenêtre fermée (Alt+F4)', 1200); }]
+    ];
+    function digitAction(n) { DIGITS[n][1](); }
+    // Chiffres tapés tels quels (appui long : raccourci) en mode touches, et en mode vidéo où ils
+    // sautent dans la vidéo (YouTube : 1 à 10 %, 5 à 50 %…) ; raccourcis (appui long : chiffre) sinon.
+    function digitsType() { return videoMode || remoteMode === 'touches'; }
+
+    // Bandeau d'état en haut à gauche : mode vidéo, ou sélecteur de fenêtres ouvert.
+    // En mode vidéo, le bandeau s'efface après quelques secondes pour ne pas gêner la vidéo.
+    var modeEl = document.getElementById('mode'), modeTimer = null;
+    function showMode() {
+        clearTimeout(modeTimer);
+        if (switcher) modeEl.textContent = 'Fenêtres : croix pour choisir · ENTER : ouvrir · EXIT : annuler';
+        else if (videoMode) {
+            modeEl.textContent = 'Mode vidéo · ◀ ▶ reculer / avancer · ENTER : pause · TV/VIDEO long : quitter';
+            modeTimer = setTimeout(function () { if (!switcher) modeEl.style.display = 'none'; }, 5000);
+        }
+        modeEl.style.display = switcher || videoMode ? 'block' : 'none';
+    }
+
+    // Sélecteur de fenêtres de Windows (Alt+Tab) : Alt reste enfoncé sur le PC pendant qu'on choisit
+    // à la croix ; OK relâche Alt et ouvre la fenêtre choisie, Retour annule.
+    var switcher = false, switcherTimer = null;
+    function switcherOpen() {
+        if (!link) return;
+        link.key(VK.ALT, true);
+        tap(VK.TAB);
+        switcher = true;
+        switcherTouch();
+        showMode();
+    }
+    // Sans touche pendant 20 s, le sélecteur se referme : Alt ne reste jamais enfoncé.
+    function switcherTouch() {
+        clearTimeout(switcherTimer);
+        switcherTimer = setTimeout(function () { switcherClose(true); }, 20000);
+    }
+    function switcherClose(cancel) {
+        if (!switcher) return;
+        switcher = false;
+        clearTimeout(switcherTimer);
+        if (link) {
+            if (cancel) tap(VK.ESC);
+            link.key(VK.ALT, false);
+        }
+        showMode();
+    }
+    function switcherKey(k) {
+        switcherTouch();
+        if (ARROW_VK[k]) { var vk = ARROW_VK[k]; repeatStart(k, function () { tap(vk); }, 400, 160); }
+        else if (k === RC.OK) { okConsumed = true; switcherClose(false); }
+        else if (k === RC.BACK || k === RC.EXIT || MENU_KEYS[k]) switcherClose(true);
+        else if (k === RC.CHUP || k === RC.CHDOWN) tap(k === RC.CHUP ? VK.LEFT : VK.RIGHT);
+    }
+
+    // Mode vidéo : la croix pilote le lecteur au clavier, comme sur YouTube, Netflix, Prime Video,
+    // VLC ou le lecteur de Windows (flèches gauche et droite : reculer et avancer ; haut et bas :
+    // volume du lecteur). Tenue, la flèche fait défiler la vidéo.
+    var videoMode = false;
+    function setVideoMode(on) {
+        videoMode = on;
+        showMode();
+        toast(on ? 'Mode vidéo : ◀ ▶ reculer / avancer · ▲ ▼ volume · OK : pause · OK long : plein écran · CH +/− : suivante / précédente'
+                 : 'Mode vidéo terminé', on ? 6000 : 2000);
+    }
+    function videoDown(k) {
+        if (k === RC.LEFT || k === RC.RIGHT) { var seek = ARROW_VK[k]; repeatStart(k, function () { tap(seek); }, 450, 220); return true; }
+        if (k === RC.UP || k === RC.DOWN) { var vol = ARROW_VK[k]; repeatStart(k, function () { tap(vol); }, 400, 150); return true; }
+        if (k === RC.OK) { holdStart(k, function () { tap(VK.F); }); return true; }
+        if (k === RC.CHUP || k === RC.CHDOWN) { tap(k === RC.CHUP ? VK.NEXT : VK.PREV); return true; }
+        return false;
     }
 
     var okConsumed = false, keysSent = {};
     function remoteDown(k) {
         // OK du menu : son relâchement ne doit pas cliquer sur le PC.
         if (menuOpen) { if (k === RC.OK) okConsumed = true; menuKey(k); return; }
+        if (switcher) { switcherKey(k); return; }
+        if (k === RC.GUIDE || k === RC.PLAYPAUSE) smartRemote = true;
+        else if (k === RC.MENU || k === RC.EXIT || k === RC.SOURCE || (k >= 48 && k <= 57)) smartRemote = false;
+        // Appui sur Chaîne, ou Menu : bref, le menu ; long, le sélecteur de fenêtres.
+        if (k === RC.GUIDE || k === RC.MENU) { holdStart(k, switcherOpen); return; }
+        if (k >= 48 && k <= 57) { var digit = k; holdStart(k, function () {
+            if (digitsType()) digitAction(digit - 48);
+            else if (digit === 48) combo([VK.LWIN, VK.D]);   // 0 tenu : afficher le bureau
+            else tap(digit);
+        }); return; }
         if (MENU_KEYS[k]) { openMenu(); return; }
+        if (videoMode && videoDown(k)) return;
         switch (k) {
         case KEY.INFO: toggleStats(); return;
-        case RC.BACK: tap(VK.ESC); return;
-        case RC.EXIT: exitApp(); return;
-        case RC.PLAYPAUSE: case RC.PLAY: case RC.PAUSE: tap(VK.PLAYPAUSE); return;
+        // Retour ou Exit : bref, Échap ; long, fermer la fenêtre (en mode vidéo : quitter le mode vidéo).
+        // Exit ne quitte plus l'application : sur une télécommande sans Retour, c'est la touche Échap.
+        case RC.BACK: case RC.EXIT:
+            holdStart(k, function () {
+                if (videoMode) setVideoMode(false);
+                else { combo([VK.ALT, VK.F4]); toast('Fenêtre fermée (Alt+F4)', 1500); }
+            });
+            return;
+        // Lecture/Pause : bref, lecture ou pause ; long, mode vidéo.
+        case RC.PLAYPAUSE: case RC.PLAY: case RC.PAUSE: case RC.SOURCE: holdStart(k, function () { setVideoMode(!videoMode); }); return;
         case RC.VOLUP: repeatStart(k, function () { tap(VK.VOLUP); }, 350, 120); return;
         case RC.VOLDOWN: repeatStart(k, function () { tap(VK.VOLDOWN); }, 350, 120); return;
+        // Muet : appui simple seulement. Le téléviseur garde l'appui long pour son menu de synthèse vocale.
         case RC.MUTE: tap(VK.MUTE); return;
         case RC.CHUP: case RC.CHDOWN:
             var up = k === RC.CHUP;
             if (remoteMode === 'souris') repeatStart(k, function () { sendPointer(up ? 120 : -120); }, 350, 80);
-            else repeatStart(k, function () { tap(up ? VK.PGUP : VK.PGDN); });
+            // Mode touches : bref, Tab / Maj+Tab (élément suivant / précédent de la fenêtre) ; tenu,
+            // page suivante / précédente, répétée.
+            else holdStart(k, function () { repeatStart(k, function () { tap(up ? VK.PGUP : VK.PGDN); }, 400, 200); });
             return;
         case RC.OK:
-            if (remoteMode === 'touches') { link.key(VK.ENTER, true); keysSent[k] = VK.ENTER; return; }
+            // Mode touches : Entrée ; appui long, menu contextuel (touche Menu du clavier).
+            if (remoteMode === 'touches') { holdStart(k, function () { tap(VK.APPS); }); return; }
             okLong = false;
             // Appui long : clic droit, déclenché sans attendre le relâchement.
             okTimer = setTimeout(function () { okLong = true; click(2); }, 550);
@@ -202,13 +345,198 @@
             clearTimeout(okTimer);
             if (okConsumed) { okConsumed = false; return; }
         }
+        var wasLong = holdEnd(k);
+        if (wasLong !== null) { if (!wasLong) shortAction(k); return; }
         if (!link) { delete keysSent[k]; return; }
         if (keysSent[k] !== undefined) { link.key(keysSent[k], false); delete keysSent[k]; return; }
         if (k === RC.OK && remoteMode === 'souris' && !okLong && !menuOpen) click(1);
     }
 
+    // Récapitulatif des touches, selon le mode de pilotage : ouvert depuis le menu, fermé par
+    // n'importe quelle touche.
+    var helpEl = document.getElementById('help'), helpOpen = false, smartRemote = false;
+    function helpTable(title, rows) {
+        var html = '<table><tr><th colspan="3">' + title + '</th></tr><tr class="help-head"><td></td><td>Appui bref</td><td>Appui long</td></tr>';
+        rows.forEach(function (r) { html += '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td><td>' + (r[2] || '—') + '</td></tr>'; });
+        return html + '</table>';
+    }
+    // Télécommande classique Samsung (mode TV) dessinée touche par touche. Chaque touche porte un
+    // identifiant, pour être allumée par l'animation de la page d'aide.
+    var KEY_GEOM = {
+        src: [240, 140, 40, 40, '', 18, 1], d1: [70, 200, 52, 48, '1', 26, 1], d2: [150, 200, 52, 48, '2', 26, 1],
+        d3: [230, 200, 52, 48, '3', 26, 1], d4: [70, 262, 52, 48, '4', 26, 1], d5: [150, 262, 52, 48, '5', 26, 1],
+        d6: [230, 262, 52, 48, '6', 26, 1], d7: [70, 324, 52, 48, '7', 26, 1], d8: [150, 324, 52, 48, '8', 26, 1],
+        d9: [230, 324, 52, 48, '9', 26, 1], d0: [150, 386, 52, 48, '0', 26, 1],
+        volup: [75, 575, 58, 58, '+', 34, 1], voldown: [75, 665, 58, 58, '−', 34, 1], mute: [150, 620, 34, 34, '⊘', 15, 1],
+        chup: [225, 575, 58, 58, '∧', 30, 1], chdown: [225, 665, 58, 58, '∨', 30, 1], menu: [65, 760, 70, 34, 'MENU', 15, 0],
+        up: [150, 790, 46, 36, '▲', 20, 0], down: [150, 940, 46, 36, '▼', 20, 0], left: [75, 865, 36, 46, '◀', 20, 0],
+        right: [225, 865, 36, 46, '▶', 20, 0], enter: [150, 865, 84, 84, 'ENTER', 17, 1], exit: [240, 1000, 64, 34, 'EXIT', 15, 0]
+    };
+    function remoteSvg(used) {
+        var s = '<svg viewBox="0 0 300 1040" width="330" height="1000" xmlns="http://www.w3.org/2000/svg" font-family="sans-serif">';
+        s += '<rect x="2" y="2" width="296" height="1036" rx="26" fill="#1b1f25" stroke="#3a4350" stroke-width="3"/>';
+        function key(id, x, y, w, h, label, size, round, fill, ink) {
+            s += '<g' + (id ? ' id="hk-' + id + '"' : '') + '><rect x="' + (x - w / 2) + '" y="' + (y - h / 2) + '" width="' + w + '" height="' + h +
+                 '" rx="' + (round ? h / 2 : 8) + '" fill="' + fill + '" stroke="#fff" stroke-width="0"/>';
+            if (label) s += '<text x="' + x + '" y="' + (y + size * 0.36) + '" text-anchor="middle" font-size="' + size +
+                            '" font-weight="700" fill="' + ink + '">' + label + '</text>';
+            s += '</g>';
+        }
+        function grey(x, y, w, h, label, size, round) { key('', x, y, w, h, label, size, round, '#2c333d', '#6b7684'); }
+        function caption(x, y, text, on) {
+            s += '<text x="' + x + '" y="' + y + '" text-anchor="middle" font-size="13" fill="' + (on ? '#9ff4ff' : '#6b7684') + '">' + text + '</text>';
+        }
+        grey(150, 60, 240, 56, 'DVD  TUNER  PORT  AUX  TV', 15);
+        grey(60, 140, 40, 40, '', 18, 1); caption(60, 112, 'POWER');
+        grey(150, 140, 40, 40, '▲', 18, 1);
+        caption(240, 112, 'TV/VIDEO', used.src);
+        grey(70, 386, 52, 40, 'REMAIN', 11, 1); grey(230, 386, 52, 40, 'CANCEL', 11, 1);
+        ['|◀◀', '•', 'II', '▶▶|'].forEach(function (g, i) { grey(45 + i * 70, 450, 40, 34, g, 16, 1); });
+        ['◀◀', '■', '▶', '▶▶'].forEach(function (g, i) { grey(45 + i * 70, 505, 40, 34, g, 16, 1); });
+        caption(75, 715, 'VOLUME', used.volup); caption(150, 594, 'MUTE', used.mute); caption(225, 715, 'CH', used.chup);
+        grey(235, 760, 70, 34, 'RETURN', 13);
+        s += '<circle cx="150" cy="865" r="100" fill="#2c333d"/>';
+        grey(60, 1000, 54, 34, 'AUDIO', 11, 1); grey(150, 1000, 54, 34, 'SUB T.', 11, 1);
+        // Touches transmises : bleu vif si elles ont un rôle dans ce mode, bleu sombre sinon.
+        Object.keys(KEY_GEOM).forEach(function (id) {
+            var g = KEY_GEOM[id], on = !!used[id];
+            key(id, g[0], g[1], g[2], g[3], g[4], g[5], g[6], on ? '#00E5FF' : '#18414a', on ? '#001a1f' : '#5f8a93');
+        });
+        return s + '</svg>';
+    }
+    // Pages de l'aide, une par mode de pilotage : [titre, phrase, lignes]. Chaque ligne :
+    // [touches allumées, nom, appui bref, appui long].
+    function helpPages() {
+        var volume = audioOnTv ? 'volume du téléviseur' : 'volume du PC';
+        var arrows = ['up', 'down', 'left', 'right'];
+        var digitsShort = [['d1', 'd2', 'd3'], '1 · 2 · 3', 'reculer · lecture ou pause · avancer'],
+            mid = [['d4', 'd5', 'd6'], '4 · 5 · 6', 'vidéo précédente · plein écran · suivante'],
+            low = [['d7', 'd8', 'd9'], '7 · 8 · 9', 'fenêtre précédente · fermer l\'onglet · <b>fermer la fenêtre</b>'];
+        var common = [
+            [['volup', 'voldown'], 'VOLUME + / −', volume, 'réglage continu'],
+            [['menu'], 'MENU', 'menu de 36Screenlink', 'changer de fenêtre']
+        ];
+        return [
+            ['Souris', 'La croix déplace un pointeur sur l\'écran du PC.', [
+                [arrows, 'Croix', 'déplacer le pointeur', 'de plus en plus vite'],
+                [['enter'], 'ENTER', 'clic', 'clic droit'],
+                [['chup', 'chdown'], 'CH ∧ / ∨', 'défiler la page', 'défilement continu'],
+                [['exit'], 'EXIT', 'Échap', 'fermer la fenêtre (Alt+F4)'],
+                [['src'], 'TV/VIDEO', 'lecture ou pause', 'passer en mode vidéo'],
+                [['mute'], 'MUTE', 'couper le son', ''],
+                [digitsShort[0], digitsShort[1], digitsShort[2], 'taper le chiffre'],
+                [mid[0], mid[1], mid[2], 'taper le chiffre'],
+                [low[0], low[1], low[2], 'taper le chiffre'],
+                [['d0'], '0', 'écrire un texte', 'afficher le bureau']
+            ].concat(common)],
+            ['Touches', 'La télécommande devient un clavier : flèches, Entrée, pages.', [
+                [arrows, 'Croix', 'flèches du clavier', 'répétition'],
+                [['d9'], '9', 'taper 9', 'fermer la fenêtre (Alt+F4)'],
+                [['enter'], 'ENTER', 'Entrée', 'menu contextuel'],
+                [['chup', 'chdown'], 'CH ∧ / ∨', 'Maj+Tab / Tab : élément précédent / suivant', 'page précédente / suivante'],
+                [['exit'], 'EXIT', 'Échap', 'fermer la fenêtre (Alt+F4)'],
+                [['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd0'], '0 à 9', 'taper le chiffre', 'raccourci du mode souris'],
+                [['src'], 'TV/VIDEO', 'lecture ou pause', 'passer en mode vidéo'],
+                [['mute'], 'MUTE', 'couper le son', '']
+            ].concat(common)],
+            ['Vidéo', 'Pour YouTube, Netflix, Prime Video, VLC… La vidéo doit être au premier plan.', [
+                [['left', 'right'], '◀ ▶', 'reculer / avancer', 'défilement continu'],
+                [['up', 'down'], '▲ ▼', 'volume du lecteur', 'réglage continu'],
+                [['enter'], 'ENTER', 'lecture ou pause', 'plein écran'],
+                [['chup', 'chdown'], 'CH ∧ / ∨', 'vidéo suivante / précédente', ''],
+                [['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd0'], '0 à 9', 'aller à 0 %, 10 %… 90 % (YouTube)', 'raccourci du mode souris'],
+                [['mute'], 'MUTE', 'couper le son', ''],
+                [['exit'], 'EXIT', 'quitter le plein écran', 'quitter le mode vidéo'],
+                [['src'], 'TV/VIDEO', 'sous-titres (YouTube)', 'quitter le mode vidéo']
+            ].concat(common)],
+            ['Changer de fenêtre', 'Appui long sur MENU : le sélecteur de fenêtres de Windows (Alt+Tab) s\'ouvre sur le PC.', [
+                [arrows, 'Croix', 'choisir la fenêtre', 'défilement continu'],
+                [['chup', 'chdown'], 'CH ∧ / ∨', 'fenêtre précédente / suivante', ''],
+                [['enter'], 'ENTER', 'ouvrir la fenêtre choisie', ''],
+                [['exit', 'menu'], 'EXIT ou MENU', 'annuler', '']
+            ]]
+        ];
+    }
+    var helpPage = 0, helpAnim = null;
+    function renderHelpPage() {
+        var pages = helpPages(), page = pages[helpPage], used = {};
+        page[2].forEach(function (r) { r[0].forEach(function (id) { used[id] = true; }); });
+        var tabs = pages.map(function (p, i) { return '<span class="help-tab' + (i === helpPage ? ' on' : '') + '">' + p[0] + '</span>'; }).join('');
+        var table = '<table class="help-main"><tr class="help-head"><td></td><td>Appui bref</td><td>Appui long</td></tr>';
+        page[2].forEach(function (r, i) { table += '<tr id="hr-' + i + '"><td>' + r[1] + '</td><td>' + r[2] + '</td><td>' + (r[3] || '—') + '</td></tr>'; });
+        helpEl.innerHTML = '<div class="help-wrap">' + remoteSvg(used) + '<div class="help-side"><div class="help-tabs">' + tabs + '</div>' +
+            '<h2>Mode ' + page[0].toLowerCase() + '</h2><div class="help-lead">' + page[1] + '</div>' + table +
+            '<div id="help-now"></div></div></div>' +
+            '<p>◀ ▶ : mode précédent / suivant · ENTER ou EXIT : fermer · En gris : touches que le téléviseur ne transmet pas</p>';
+        // « Vidéo » des touches : chaque ligne s'allume à son tour, avec ses touches sur le dessin.
+        var step = 0;
+        clearInterval(helpAnim);
+        function show() {
+            var rows = page[2], r = rows[step % rows.length];
+            [].forEach.call(helpEl.querySelectorAll('.hot'), function (el) { el.classList.remove('hot'); });
+            [].forEach.call(helpEl.querySelectorAll('g[id^="hk-"] rect'), function (el) { el.setAttribute('stroke-width', '0'); });
+            var row = document.getElementById('hr-' + (step % rows.length));
+            if (row) row.classList.add('hot');
+            r[0].forEach(function (id) { var g = document.getElementById('hk-' + id); if (g) g.firstChild.setAttribute('stroke-width', '6'); });
+            document.getElementById('help-now').innerHTML = '<b>' + r[1] + '</b> → ' + r[2] + (r[3] ? '<br><small>maintenu : ' + r[3] + '</small>' : '');
+            step++;
+        }
+        show();
+        helpAnim = setInterval(show, 2200);
+    }
+    function openHelp() {
+        if (!smartRemote) {
+            helpPage = switcher ? 3 : videoMode ? 2 : remoteMode === 'touches' ? 1 : 0;
+            renderHelpPage();
+            helpEl.style.display = 'block';
+            helpOpen = true;
+            return;
+        }
+        var mouse = remoteMode === 'souris';
+        var volume = audioOnTv ? 'volume du téléviseur' : 'volume du PC';
+        var volume = audioOnTv ? 'volume du téléviseur' : 'volume du PC';
+        var groups = [
+            ['Pilotage ' + (mouse ? 'souris' : 'touches'), [
+                ['Croix', mouse ? 'déplacer le pointeur (de plus en plus vite)' : 'flèches du clavier', ''],
+                ['OK', mouse ? 'clic' : 'Entrée', mouse ? 'clic droit' : ''],
+                ['Retour', 'Échap', 'fermer la fenêtre (Alt+F4)'],
+                ['Appui sur Chaîne', 'ce menu', 'changer de fenêtre (Alt+Tab)'],
+                ['Chaîne + / −', mouse ? 'défiler' : 'page précédente / suivante', 'défilement continu'],
+                ['Volume + / −', volume, 'réglage continu'],
+                ['Appui sur Volume', audioOnTv ? 'téléviseur' : 'couper le son', ''],
+                ['Lecture / Pause', 'lecture ou pause', 'mode vidéo']
+            ]],
+            ['Mode vidéo (YouTube, Netflix, VLC…)', [
+                ['◀ ▶', 'reculer / avancer', 'défilement continu'],
+                ['▲ ▼', 'volume du lecteur', ''],
+                ['OK', 'lecture ou pause', 'plein écran'],
+                ['Chaîne + / −', 'vidéo suivante / précédente', ''],
+                ['Retour', 'quitter le plein écran', 'quitter le mode vidéo']
+            ]],
+            ['Sélecteur de fenêtres (appui long sur Chaîne)', [
+                ['Croix ou Chaîne + / −', 'choisir la fenêtre', ''],
+                ['OK', 'ouvrir la fenêtre choisie', ''],
+                ['Retour', 'annuler', '']
+            ]]
+        ];
+        var html = '<h2>Touches de la télécommande</h2><div class="help-cols">';
+        groups.forEach(function (g) { html += helpTable(g[0], g[1]); });
+        helpEl.innerHTML = html + '</div><p>Appuyez sur une touche pour fermer</p>';
+        helpEl.style.display = 'block';
+        helpOpen = true;
+    }
+    function closeHelp() { helpOpen = false; clearInterval(helpAnim); helpEl.style.display = 'none'; }
+    // Aide ouverte : ◀ ▶ changent de page (télécommande classique), toute autre touche la ferme.
+    function helpKey(k) {
+        if (!smartRemote && (k === RC.LEFT || k === RC.RIGHT)) {
+            helpPage = (helpPage + (k === RC.RIGHT ? 1 : 3)) % 4;
+            renderHelpPage();
+        } else closeHelp();
+    }
+
     document.addEventListener('keydown', function (e) {
         var k = e.keyCode;
+        if (helpOpen) { helpKey(k); e.preventDefault(); return; }
         if (pendingConfirm) {
             if (k === KEY.ENTER) { pendingConfirm(true); pendingConfirm = null; }
             else if (k === KEY.BACK) { pendingConfirm(false); pendingConfirm = null; }
@@ -337,8 +665,11 @@
     function menuModel() {
         var rows = [
             { section: 'Pilotage' },
+            { label: 'Touches de la télécommande', act: openHelp },
             { label: 'Souris', check: remoteMode === 'souris', act: function () { setRemoteMode('souris'); } },
             { label: 'Touches : flèches et Entrée', check: remoteMode === 'touches', act: function () { setRemoteMode('touches'); } },
+            { label: 'Mode vidéo', check: videoMode, act: function () { setVideoMode(!videoMode); } },
+            { label: 'Changer de fenêtre (Alt+Tab)', act: switcherOpen },
             { section: 'Affichage' },
             { label: 'Étendu', check: displayMode === 0, act: function () { setDisplay(0); } },
             { label: 'Dupliquer', check: displayMode === 1, act: function () { setDisplay(1); } },
@@ -405,7 +736,7 @@
         if (k === RC.UP) moveMenu(-1);
         else if (k === RC.DOWN) moveMenu(1);
         else if (k === RC.OK) { var row = menuRows[menuSel]; closeMenu(); if (row && row.act) row.act(); }
-        else if (k === RC.BACK || MENU_KEYS[k]) closeMenu();
+        else if (k === RC.BACK || k === RC.EXIT || MENU_KEYS[k]) closeMenu();
     }
 
     // ---------------------------------------------------------------- clavier du téléviseur
@@ -891,7 +1222,7 @@
                     setSecure(secureScreen);
                     if (first && !hintShown) {
                         hintShown = true;
-                        toast('Bouton Chaîne : menu · OK : clic · OK maintenu : clic droit · CH +/− : défiler', 7000);
+                        toast('Appui sur Chaîne : menu et aide des touches · appui long : changer de fenêtre · Lecture longue : mode vidéo', 8000);
                     }
                     break;
                 case MSG.CONTROL_STATE:

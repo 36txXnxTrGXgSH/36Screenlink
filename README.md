@@ -67,6 +67,18 @@ Un téléviseur Samsung sous Tizen 5.5 ou plus récent peut lui aussi afficher l
   | Retour | Échap | Échap |
   | Lecture/Pause, Volume, Muet | lecture/pause et volume du PC | idem |
 
+- **Appui long :** chaque touche a une seconde fonction quand on la tient plus d'une demi-seconde.
+  | Touche | Appui bref | Appui long |
+  |---|---|---|
+  | OK | clic | clic droit |
+  | Retour | Échap | fermer la fenêtre (Alt+F4) |
+  | Appui sur Chaîne | menu | changer de fenêtre : le sélecteur Alt+Tab de Windows, choix à la croix, OK pour ouvrir |
+  | Appui sur Volume | couper le son | — (gardé par le téléviseur) |
+  | Lecture/Pause | lecture ou pause | mode vidéo |
+- **Mode vidéo :** la croix pilote le lecteur au clavier (YouTube, Netflix, Prime Video, VLC…) : gauche et droite reculent et avancent, tenues elles défilent ; haut et bas règlent le volume du lecteur ; OK met en pause (long : plein écran) ; Chaîne +/− passe à la vidéo suivante ou précédente.
+- **Télécommande classique Samsung** (mode TV, avec pavé numérique) : MENU ouvre le menu (long : changer de fenêtre), EXIT fait Échap (long : fermer la fenêtre) et ne quitte plus l'application, TV/VIDEO fait lecture/pause (long : mode vidéo). Le pavé devient un pavé de raccourcis : 1 2 3 reculer, lecture/pause, avancer ; 4 5 6 vidéo précédente, plein écran, suivante ; 7 8 9 fenêtre précédente, fermer l'onglet, **fermer la fenêtre** (Alt+F4, en un appui) ; 0 écrire un texte (tenu : afficher le bureau) ; appui long : le chiffre. Ses touches de lecteur DVD (⏪ ⏩ ▶ ⏹), RETURN et la rangée du bas ne sont pas transmises par le téléviseur.
+- **Selon le mode :** en mode *Touches*, CH ∨ / ∧ font Tab et Maj+Tab pour passer d'un élément à l'autre de la fenêtre (tenus : page suivante ou précédente), les chiffres se tapent tels quels (appui long : raccourci) et ENTER long ouvre le menu contextuel ; en mode vidéo, les chiffres sautent dans la vidéo (0 à 90 %, comme sur YouTube) et TV/VIDEO active les sous-titres. L'appui long sur MUTE reste au téléviseur (menu de synthèse vocale).
+- **Aide :** le menu récapitule les touches (*Touches de la télécommande*) : une page par mode (Souris, Touches, Vidéo, Changer de fenêtre), parcourue avec ◀ ▶, où la télécommande dessinée s'anime touche par touche avec le rôle de chacune.
 - **Menu :** un appui sur le bouton Chaîne (ou la touche Menu d'une autre télécommande) ouvre le menu : choix du pilotage, affichage (étendu, dupliqué, télévision seule), menu Démarrer, afficher le bureau, changer de fenêtre, saisie d'un texte avec le clavier du téléviseur, mesures, quitter.
 - **Hors affichage du PC**, la télécommande retrouve son usage normal (volume et chaînes du téléviseur). Les touches Netflix, Prime Video, Rakuten et Accueil restent au téléviseur : le système les réserve. Sur l'UAC ou l'écran de verrouillage du PC, la télécommande n'agit pas.
 - **Appairage :** OK confirme le code. Pour appairer un autre PC, appuyez sur le bouton Chaîne quand l'écran du PC n'est pas affiché, ou choisissez *Autoriser un nouvel appairage* dans le menu. Les touches 123, micro et mode Ambiant ne sont pas utilisables : comme Netflix, Prime Video et Rakuten, le téléviseur les garde pour lui.

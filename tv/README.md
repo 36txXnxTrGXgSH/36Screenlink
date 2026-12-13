@@ -54,6 +54,21 @@ il ouvre le menu pendant l'affichage du PC, et autorise un nouvel appairage le r
   ils reviennent au téléviseur. Guide, rouge et Info restent réservés tant que l'application est ouverte.
 - La télécommande n'envoie qu'un appui et un relâchement, sans répétition : déplacement continu du
   pointeur, molette et touches répétées sont gérés par `app.js`.
+- Cette durée permet un **appui long** (600 ms) sur chaque touche : l'action longue part dès ce délai,
+  l'action courte au relâchement. Retour long : Alt+F4. Appui long sur Chaîne : sélecteur Alt+Tab,
+  Alt restant enfoncé sur le PC pendant le choix à la croix (OK relâche Alt, Retour annule, refermé
+  seul après 20 s sans touche). L'appui long sur Volume (Muet) est gardé par le téléviseur, qui ouvre son menu de synthèse vocale : Win+D passe sur 0 tenu. Lecture/Pause long : mode vidéo, où
+  la croix envoie les flèches du clavier (reculer, avancer, volume du lecteur), OK Espace (long : F)
+  et Chaîne +/− les touches média suivante et précédente.
+- Le menu affiche un récapitulatif des touches selon le mode de pilotage : un dessin de la
+  télécommande classique (touches transmises en couleur), ou des tableaux pour la Smart Remote,
+  selon la dernière télécommande utilisée. Pour la télécommande classique, une page par mode de
+  pilotage (◀ ▶ pour changer) ; une animation allume chaque touche à son tour avec son rôle.
+- Télécommande classique Samsung (relevé en mode TV) : le téléviseur transmet 0 à 9, Source
+  (TV/VIDEO, 10072), Menu, Exit, volume, muet, chaînes, croix et Entrée ; pas ses touches de lecteur
+  DVD, ni Return, Info, Audio, Sous-titres. Exit fait donc Échap au lieu de quitter l'application,
+  Menu tient le rôle du bouton Chaîne, Source celui de Lecture/Pause, et le pavé numérique devient
+  un pavé de raccourcis (appui long : le chiffre).
 - Le PC reçoit les messages existants du protocole : `kMouse` (position absolue 0..65535 sur l'écran
   du téléviseur), `kKey` (touches virtuelles Windows), `kText` (saisie) et `kControl` (affichage).
   L'agent les ignore sur l'UAC et l'écran de verrouillage, comme pour la tablette.
